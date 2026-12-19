@@ -1,0 +1,66 @@
+# Copy this file to config.toml and fill in your Discord IDs and ElevenLabs voice IDs.
+
+[general]
+# Right-click your Discord server -> Copy Server ID (requires Developer Mode)
+guild_id = 123456789012345678
+# Seconds of silence before a bot automatically leaves the voice channel (default: 600 = 10 min)
+inactivity_timeout_sec = 600
+# Maximum message length in characters before truncation (bot reacts with ⚠️ if truncated)
+max_message_chars = 400
+# Logging level: DEBUG, INFO, WARNING, ERROR
+log_level = "INFO"
+# Output volume multiplier (0.0 < volume <= 2.0). Can also be overridden per bot.
+volume = 0.5
+# FFmpeg audio filter chain to tame loud TTS peaks (set to "" to disable)
+audio_filter = "acompressor=threshold=-18dB:ratio=3:attack=5:release=50,alimiter=limit=0.5"
+# Optional: save the last N synthesized audio files for debugging (comment out to disable)
+debug_audio_dir = "debug_audio"
+debug_keep_last = 5
+
+[tts]
+default_provider = "elevenlabs"
+
+[tts.elevenlabs]
+api_key_env = "ELEVENLABS_API_KEY"
+model_id = "eleven_flash_v2_5"
+output_format = "mp3_44100_128"
+timeout_sec = 15.0
+
+[[bots]]
+name = "nikita-bot"
+token_env = "BOT_TOKEN_NIKITA"
+owner_user_id = 111111111111111111
+provider = "elevenlabs"
+voice_id = "JBFqnCBsd6RMkjVDRZzb"
+
+[bots.voice_settings]
+stability = 0.5
+similarity_boost = 0.75
+style = 0.0
+speed = 1.0
+
+[[bots]]
+name = "friend2-bot"
+token_env = "BOT_TOKEN_FRIEND2"
+owner_user_id = 222222222222222222
+provider = "elevenlabs"
+voice_id = "EXAVITQu4vr4xnSDxMaL"
+
+[bots.voice_settings]
+stability = 0.5
+similarity_boost = 0.75
+style = 0.0
+speed = 1.0
+
+[[bots]]
+name = "friend3-bot"
+token_env = "BOT_TOKEN_FRIEND3"
+owner_user_id = 333333333333333333
+provider = "elevenlabs"
+voice_id = "TX3LPaxmHKxFdv7VOQHJ"
+
+[bots.voice_settings]
+stability = 0.5
+similarity_boost = 0.75
+style = 0.0
+speed = 1.0

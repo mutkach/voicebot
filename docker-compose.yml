@@ -1,0 +1,9 @@
+services:
+  voicebot:
+    build: .
+    container_name: discord-voicebot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./config.toml:/app/config.toml:ro

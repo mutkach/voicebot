@@ -1,0 +1,85 @@
+"""Tests for TOML + env configuration loading and validation."""
+
+from pathlib import Path
+
+import pytest
+
+from voicebot.config import ConfigError, load_config
+
+VALID_TOML = """
+[general]
+guild_id = 999888777
+inactivity_timeout_sec = 300
+max_message_chars = 350
+log_level = "DEBUG"
+
+[tts]
+default_provider = "elevenlabs"
+
+[tts.elevenlabs]
+api_key_env = "EL_KEY"
+model_id = "eleven_flash_v2_5"
+output_format = "mp3_44100_128"
+
+[[bots]]
+name = "alice-bot"
+token_env = "TOKEN_ALICE"
+owner_user_id = 101
+voice_id = "voice_a"
+
+[[bots]]
+name = "bob-bot"
+token_env = "TOKEN_BOB"
+owner_user_id = 202
+voice_id = "voice_b"
+[bots.voice_settings]
+stability = 0.7
+speed = 1.1
+"""
+
+
+def test_load_valid_config(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text(VALID_TOML, encoding="utf-8")
+
+    env = {
+        "EL_KEY": "secret-elevenlabs-key",
+        "TOKEN_ALICE": "discord-token-1",
+        "TOKEN_BOB": "discord-token-2",
+    }
+    config = load_config(config_path=cfg_file, env_path=None, environ=env)
+
+    assert config.general.guild_id == 999888777
+    assert config.general.inactivity_timeout_sec == 300
+    assert config.tts.elevenlabs is not None
+    assert config.tts.elevenlabs.api_key == "secret-elevenlabs-key"
+    assert len(config.bots) == 2
+    assert config.bots[0].provider == "elevenlabs"
+    assert config.bots[0].token == "discord-token-1"
+    assert config.bots[1].voice_settings.speed == 1.1
+
+
+def test_missing_env_vars_raises(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text(VALID_TOML, encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="Missing required environment variables"):
+        load_config(config_path=cfg_file, env_path=None, environ={"TOKEN_ALICE": "t1"})
+
+
+def test_duplicate_owner_raises(tmp_path: Path) -> None:
+    bad_toml = VALID_TOML.replace("owner_user_id = 202", "owner_user_id = 101")
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text(bad_toml, encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="Duplicate owner_user_id"):
+        load_config(
+            config_path=cfg_file,
+            env_path=None,
+            environ={"EL_KEY": "k", "TOKEN_ALICE": "t1", "TOKEN_BOB": "t2"},
+        )
+
+
+def test_missing_file_raises(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="Config file not found"):
+        load_config(config_path=tmp_path / "nonexistent.toml", env_path=None, environ={})
