@@ -24,6 +24,28 @@ AudioSourceFactory = Callable[[bytes], discord.AudioSource]
 ErrorCallback = Callable[[Exception], Awaitable[None]]
 
 
+_OPUS_CANDIDATE_PATHS = (
+    "/opt/homebrew/lib/libopus.dylib",
+    "/usr/local/lib/libopus.dylib",
+    "libopus.so.0",
+    "libopus.so",
+)
+
+
+def ensure_opus_loaded() -> None:
+    """Load libopus explicitly if discord.py didn't auto-discover it (e.g. macOS Homebrew)."""
+    if discord.opus.is_loaded():
+        return
+    for candidate in _OPUS_CANDIDATE_PATHS:
+        try:
+            discord.opus.load_opus(candidate)
+            if discord.opus.is_loaded():
+                logger.info("Loaded Opus library from %s", candidate)
+                return
+        except OSError:
+            continue
+
+
 def build_ffmpeg_options(volume: float = 0.5, audio_filter: str = "") -> str | None:
     """Build FFmpeg -af filter string combining optional dynamics processing and volume."""
     filters: list[str] = []
@@ -37,21 +59,25 @@ def build_ffmpeg_options(volume: float = 0.5, audio_filter: str = "") -> str | N
 
 
 def make_audio_source_factory(
-    volume: float = 0.5,
+    volume: float = 0.4,
     audio_filter: str = "",
 ) -> AudioSourceFactory:
-    """Create an AudioSourceFactory applying FFmpeg audio filters and volume."""
+    """Create an AudioSourceFactory decoding via FFmpegPCMAudio (native discord.py libopus)."""
     ffmpeg_options = build_ffmpeg_options(volume=volume, audio_filter=audio_filter)
 
     def _factory(data: bytes) -> discord.AudioSource:
-        return discord.FFmpegOpusAudio(io.BytesIO(data), pipe=True, options=ffmpeg_options)
+        return discord.FFmpegPCMAudio(
+            io.BytesIO(data),
+            pipe=True,
+            options=ffmpeg_options,
+        )
 
     return _factory
 
 
 def default_audio_source_factory(data: bytes) -> discord.AudioSource:
-    """Wrap raw audio bytes in an FFmpegOpusAudio pipe source (no temp files)."""
-    return discord.FFmpegOpusAudio(io.BytesIO(data), pipe=True)
+    """Wrap raw audio bytes in an FFmpegPCMAudio pipe source (no temp files)."""
+    return discord.FFmpegPCMAudio(io.BytesIO(data), pipe=True)
 
 
 @dataclass
@@ -95,6 +121,12 @@ class VoiceSessionManager:
     @property
     def is_connected(self) -> bool:
         return self._voice_client is not None and self._voice_client.is_connected()
+
+    @property
+    def current_channel(self) -> Any:
+        if not self.is_connected:
+            return None
+        return getattr(self._voice_client, "channel", None)
 
     async def enqueue(self, item: SpeechItem) -> None:
         """Add a speech item to the FIFO queue and ensure the playback worker is running."""

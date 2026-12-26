@@ -21,10 +21,8 @@ class GeneralConfig(BaseModel):
     inactivity_timeout_sec: int = Field(default=600, ge=30)
     max_message_chars: int = Field(default=400, ge=20, le=2000)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
-    volume: float = Field(default=0.5, gt=0.0, le=2.0)
-    audio_filter: str = (
-        "acompressor=threshold=-18dB:ratio=3:attack=5:release=50,alimiter=limit=0.5"
-    )
+    volume: float = Field(default=0.4, gt=0.0, le=2.0)
+    audio_filter: str = ""
     debug_audio_dir: str | None = None
     debug_keep_last: int = Field(default=5, ge=1, le=100)
 
@@ -54,7 +52,6 @@ class VoiceSettingsConfig(BaseModel):
 class BotConfig(BaseModel):
     name: str = Field(..., min_length=1)
     token_env: str = Field(..., min_length=1)
-    owner_user_id: int = Field(..., gt=0)
     provider: str | None = None
     voice_id: str = Field(..., min_length=1)
     volume: float | None = Field(default=None, gt=0.0, le=2.0)
@@ -70,17 +67,10 @@ class AppConfig(BaseModel):
     @model_validator(mode="after")
     def validate_bots_and_providers(self) -> AppConfig:
         seen_names: set[str] = set()
-        seen_owners: set[int] = set()
         for bot in self.bots:
             if bot.name in seen_names:
                 raise ValueError(f"Duplicate bot name in config: {bot.name!r}")
             seen_names.add(bot.name)
-
-            if bot.owner_user_id in seen_owners:
-                raise ValueError(
-                    f"Duplicate owner_user_id in config: {bot.owner_user_id} (bot {bot.name!r})"
-                )
-            seen_owners.add(bot.owner_user_id)
 
             if bot.provider is None:
                 bot.provider = self.tts.default_provider

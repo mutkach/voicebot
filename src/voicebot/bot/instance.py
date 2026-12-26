@@ -1,4 +1,4 @@
-"""Discord client for a single participant's personal TTS voice bot."""
+"""Discord client for a single TTS voice persona bot."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ class _MessageMentionResolver:
 
 
 class VoiceBotClient(discord.Client):
-    """Single Discord bot instance bound to one owner_user_id and one TTS voice."""
+    """Single Discord bot instance representing one shared TTS voice persona."""
 
     def __init__(
         self,
@@ -100,12 +100,6 @@ class VoiceBotClient(discord.Client):
             guild=guild,
         )
         async def stop_command(interaction: discord.Interaction) -> None:
-            if interaction.user.id != self.bot_config.owner_user_id:
-                await interaction.response.send_message(
-                    "Этой командой может управлять только владелец бота.",
-                    ephemeral=True,
-                )
-                return
             await self.player.stop()
             await interaction.response.send_message(
                 "Озвучка остановлена, очередь очищена.",
@@ -118,12 +112,6 @@ class VoiceBotClient(discord.Client):
             guild=guild,
         )
         async def leave_command(interaction: discord.Interaction) -> None:
-            if interaction.user.id != self.bot_config.owner_user_id:
-                await interaction.response.send_message(
-                    "Этой командой может управлять только владелец бота.",
-                    ephemeral=True,
-                )
-                return
             await self.player.leave()
             await interaction.response.send_message(
                 "Отключился от голосового канала.",
@@ -149,19 +137,16 @@ class VoiceBotClient(discord.Client):
 
     async def on_ready(self) -> None:
         logger.info(
-            "[%s] Logged in as %s (id=%s), owner=%s",
+            "[%s] Logged in as %s (id=%s)",
             self.bot_config.name,
             self.user,
             self.user.id if self.user else "?",
-            self.bot_config.owner_user_id,
         )
 
     async def on_message(self, message: discord.Message) -> None:
         if message.author.bot:
             return
         if message.guild is None or message.guild.id != self.general_config.guild_id:
-            return
-        if message.author.id != self.bot_config.owner_user_id:
             return
         if self.user is None or not any(u.id == self.user.id for u in message.mentions):
             return
@@ -204,17 +189,23 @@ class VoiceBotClient(discord.Client):
     ) -> None:
         if member.guild.id != self.general_config.guild_id:
             return
-        if member.id != self.bot_config.owner_user_id:
+        if member.bot:
             return
 
-        if after.channel is None:
-            logger.info(
-                "[%s] Owner left voice channel; disconnecting bot",
-                self.bot_config.name,
-            )
-            await self.player.leave()
-        elif before.channel != after.channel:
-            await self.player.move_if_connected(after.channel)
+        current_channel = self.player.current_channel
+        if current_channel is None:
+            return
+
+        # Auto-leave if no non-bot members remain in the bot's current voice channel
+        if before.channel == current_channel and after.channel != current_channel:
+            humans_left = [m for m in current_channel.members if not m.bot]
+            if not humans_left:
+                logger.info(
+                    "[%s] No humans left in %s; disconnecting bot",
+                    self.bot_config.name,
+                    current_channel,
+                )
+                await self.player.leave()
 
     async def close(self) -> None:
         await self.player.close()

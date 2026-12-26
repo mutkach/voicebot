@@ -8,6 +8,7 @@ import logging
 import signal
 
 from voicebot.bot.instance import VoiceBotClient
+from voicebot.bot.player import ensure_opus_loaded
 from voicebot.config import AppConfig
 from voicebot.tts.factory import TTSProviderRegistry
 
@@ -31,6 +32,7 @@ class MultiBotRunner:
         self._shutdown_started = False
 
     async def run(self) -> None:
+        ensure_opus_loaded()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGINT, signal.SIGTERM):
             # Signal handlers may not be supported on some platforms (e.g. Windows)

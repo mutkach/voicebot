@@ -24,13 +24,11 @@ output_format = "mp3_44100_128"
 [[bots]]
 name = "alice-bot"
 token_env = "TOKEN_ALICE"
-owner_user_id = 101
 voice_id = "voice_a"
 
 [[bots]]
 name = "bob-bot"
 token_env = "TOKEN_BOB"
-owner_user_id = 202
 voice_id = "voice_b"
 [bots.voice_settings]
 stability = 0.7
@@ -67,17 +65,33 @@ def test_missing_env_vars_raises(tmp_path: Path) -> None:
         load_config(config_path=cfg_file, env_path=None, environ={"TOKEN_ALICE": "t1"})
 
 
-def test_duplicate_owner_raises(tmp_path: Path) -> None:
-    bad_toml = VALID_TOML.replace("owner_user_id = 202", "owner_user_id = 101")
+def test_duplicate_bot_name_raises(tmp_path: Path) -> None:
+    bad_toml = VALID_TOML.replace('name = "bob-bot"', 'name = "alice-bot"')
     cfg_file = tmp_path / "config.toml"
     cfg_file.write_text(bad_toml, encoding="utf-8")
 
-    with pytest.raises(ConfigError, match="Duplicate owner_user_id"):
+    with pytest.raises(ConfigError, match="Duplicate bot name"):
         load_config(
             config_path=cfg_file,
             env_path=None,
             environ={"EL_KEY": "k", "TOKEN_ALICE": "t1", "TOKEN_BOB": "t2"},
         )
+
+
+def test_legacy_owner_user_id_is_ignored(tmp_path: Path) -> None:
+    legacy_toml = VALID_TOML.replace(
+        'voice_id = "voice_a"',
+        'owner_user_id = 101\nvoice_id = "voice_a"',
+    )
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text(legacy_toml, encoding="utf-8")
+
+    config = load_config(
+        config_path=cfg_file,
+        env_path=None,
+        environ={"EL_KEY": "k", "TOKEN_ALICE": "t1", "TOKEN_BOB": "t2"},
+    )
+    assert len(config.bots) == 2
 
 
 def test_missing_file_raises(tmp_path: Path) -> None:
