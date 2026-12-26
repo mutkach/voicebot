@@ -97,3 +97,39 @@ def test_legacy_owner_user_id_is_ignored(tmp_path: Path) -> None:
 def test_missing_file_raises(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="Config file not found"):
         load_config(config_path=tmp_path / "nonexistent.toml", env_path=None, environ={})
+
+
+def test_persona_slash_command_latin_and_cyrillic(tmp_path: Path) -> None:
+    toml_with_cmds = VALID_TOML.replace(
+        'name = "alice-bot"',
+        'name = "alice-bot"\ncommand = "/алиса"',
+    ).replace(
+        'name = "bob-bot"',
+        'name = "bob-bot"\ncommand = "bob_voice"',
+    )
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text(toml_with_cmds, encoding="utf-8")
+
+    config = load_config(
+        config_path=cfg_file,
+        env_path=None,
+        environ={"EL_KEY": "k", "TOKEN_ALICE": "t1", "TOKEN_BOB": "t2"},
+    )
+    assert config.bots[0].command == "алиса"
+    assert config.bots[1].command == "bob_voice"
+
+
+def test_invalid_slash_command_raises(tmp_path: Path) -> None:
+    for bad in ("Alice", "two words", "stop", "leave"):
+        toml_bad = VALID_TOML.replace(
+            'name = "alice-bot"',
+            f'name = "alice-bot"\ncommand = "{bad}"',
+        )
+        cfg_file = tmp_path / "config.toml"
+        cfg_file.write_text(toml_bad, encoding="utf-8")
+        with pytest.raises(ConfigError):
+            load_config(
+                config_path=cfg_file,
+                env_path=None,
+                environ={"EL_KEY": "k", "TOKEN_ALICE": "t1", "TOKEN_BOB": "t2"},
+            )

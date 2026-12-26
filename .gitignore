@@ -13,6 +13,12 @@ wheels/
 .env
 config.toml
 debug_audio/
+*.mp3
+
+# Editor temporary / swap / undo files
+*.swp
+*.swo
+*.un~
 
 # Test & linter caches
 .pytest_cache/

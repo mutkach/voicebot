@@ -54,6 +54,31 @@ class _MessageMentionResolver:
         return None
 
 
+class _GuildMentionResolver:
+    """Resolves user/role/channel mentions using guild cache (for slash commands)."""
+
+    def __init__(self, guild: discord.Guild | None) -> None:
+        self._guild = guild
+
+    def resolve_user(self, user_id: int) -> str | None:
+        if self._guild is None:
+            return None
+        member = self._guild.get_member(user_id)
+        return member.display_name if member is not None else None
+
+    def resolve_role(self, role_id: int) -> str | None:
+        if self._guild is None:
+            return None
+        role = self._guild.get_role(role_id)
+        return role.name if role is not None else None
+
+    def resolve_channel(self, channel_id: int) -> str | None:
+        if self._guild is None:
+            return None
+        channel = self._guild.get_channel(channel_id)
+        return getattr(channel, "name", None) if channel is not None else None
+
+
 class VoiceBotClient(discord.Client):
     """Single Discord bot instance representing one shared TTS voice persona."""
 
@@ -117,6 +142,57 @@ class VoiceBotClient(discord.Client):
                 "Отключился от голосового канала.",
                 ephemeral=True,
             )
+
+        if self.bot_config.command:
+            cmd_name = self.bot_config.command
+
+            @self.tree.command(
+                name=cmd_name,
+                description=f"Озвучить текст голосом {self.bot_config.name}",
+                guild=guild,
+            )
+            @app_commands.describe(text="Текст для озвучки")
+            async def speak_command(interaction: discord.Interaction, text: str) -> None:
+                if not isinstance(interaction.user, discord.Member):
+                    await interaction.response.send_message(
+                        "Команда работает только на сервере.",
+                        ephemeral=True,
+                    )
+                    return
+
+                voice_state = interaction.user.voice
+                if voice_state is None or voice_state.channel is None:
+                    await interaction.response.send_message(
+                        "Вы не в голосовом канале 🔇",
+                        ephemeral=True,
+                    )
+                    return
+
+                result = preprocess_message(
+                    content=text,
+                    bot_user_id=self.user.id if self.user else 0,
+                    max_chars=self.general_config.max_message_chars,
+                    resolver=_GuildMentionResolver(interaction.guild),
+                )
+                if not result.text:
+                    await interaction.response.send_message(
+                        "Нечего озвучивать после очистки текста.",
+                        ephemeral=True,
+                    )
+                    return
+
+                await self.player.enqueue(
+                    SpeechItem(
+                        text=result.text,
+                        channel=voice_state.channel,
+                    )
+                )
+                reply = (
+                    "⚠️ Текст обрезан по лимиту. Озвучиваю..."
+                    if result.truncated
+                    else "Озвучиваю..."
+                )
+                await interaction.response.send_message(reply, ephemeral=True)
 
     async def setup_hook(self) -> None:
         guild = discord.Object(id=self.general_config.guild_id)

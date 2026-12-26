@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+_SLASH_COMMAND_RE = re.compile(r"^[-_\w]{1,32}$")
+_RESERVED_COMMANDS = frozenset({"stop", "leave"})
 
 
 class ConfigError(RuntimeError):
@@ -52,11 +56,35 @@ class VoiceSettingsConfig(BaseModel):
 class BotConfig(BaseModel):
     name: str = Field(..., min_length=1)
     token_env: str = Field(..., min_length=1)
+    command: str | None = None
     provider: str | None = None
     voice_id: str = Field(..., min_length=1)
     volume: float | None = Field(default=None, gt=0.0, le=2.0)
     voice_settings: VoiceSettingsConfig = Field(default_factory=VoiceSettingsConfig)
     token: str = Field(default="", exclude=True)
+
+    @field_validator("command")
+    @classmethod
+    def validate_command(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip().lstrip("/")
+        if not cleaned:
+            return None
+        if cleaned != cleaned.lower():
+            raise ValueError(
+                f"Slash command {value!r} must be lowercase (e.g. {cleaned.lower()!r})."
+            )
+        if not _SLASH_COMMAND_RE.match(cleaned):
+            raise ValueError(
+                f"Invalid slash command name {value!r}: "
+                "use 1-32 lowercase letters (Latin or Cyrillic), digits, '-' or '_'."
+            )
+        if cleaned in _RESERVED_COMMANDS:
+            raise ValueError(
+                f"Slash command {cleaned!r} conflicts with built-in command /{cleaned}."
+            )
+        return cleaned
 
 
 class AppConfig(BaseModel):

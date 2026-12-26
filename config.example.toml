@@ -28,6 +28,8 @@ timeout_sec = 15.0
 
 [[bots]]
 name = "persona-1"
+# Optional per-persona slash command (lowercase Latin or Cyrillic, e.g. "viktor" or "виктор")
+command = "persona1"
 token_env = "BOT_TOKEN_1"
 provider = "elevenlabs"
 voice_id = "JBFqnCBsd6RMkjVDRZzb"
