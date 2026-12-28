@@ -87,10 +87,29 @@ class BotConfig(BaseModel):
         return cleaned
 
 
+class ApiConfig(BaseModel):
+    enabled: bool = False
+    host: str = "127.0.0.1"
+    port: int = Field(default=8765, ge=1, le=65535)
+    token_env: str = "VOICEBOT_API_TOKEN"
+    owner_user_id: int | None = Field(default=None, gt=0)
+    token: str = Field(default="", exclude=True)
+
+    @model_validator(mode="after")
+    def validate_enabled_fields(self) -> ApiConfig:
+        if self.enabled:
+            if not self.token_env.strip():
+                raise ValueError("api.token_env must be non-empty when [api] is enabled")
+            if self.owner_user_id is None:
+                raise ValueError("api.owner_user_id is required when [api] is enabled")
+        return self
+
+
 class AppConfig(BaseModel):
     general: GeneralConfig
     tts: TTSConfig
     bots: list[BotConfig] = Field(..., min_length=1)
+    api: ApiConfig | None = None
 
     @model_validator(mode="after")
     def validate_bots_and_providers(self) -> AppConfig:
@@ -158,6 +177,13 @@ def load_config(
             missing_vars.append(bot.token_env)
         else:
             bot.token = token
+
+    if config.api is not None and config.api.enabled:
+        api_token = env.get(config.api.token_env, "").strip()
+        if not api_token:
+            missing_vars.append(config.api.token_env)
+        else:
+            config.api.token = api_token
 
     if missing_vars:
         joined = ", ".join(sorted(set(missing_vars)))

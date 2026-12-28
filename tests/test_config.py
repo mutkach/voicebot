@@ -133,3 +133,89 @@ def test_invalid_slash_command_raises(tmp_path: Path) -> None:
                 env_path=None,
                 environ={"EL_KEY": "k", "TOKEN_ALICE": "t1", "TOKEN_BOB": "t2"},
             )
+
+
+def test_api_config_defaults_to_none(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text(VALID_TOML, encoding="utf-8")
+
+    config = load_config(
+        config_path=cfg_file,
+        env_path=None,
+        environ={"EL_KEY": "k", "TOKEN_ALICE": "t1", "TOKEN_BOB": "t2"},
+    )
+    assert config.api is None
+
+
+def test_api_config_disabled_skips_token_and_owner(tmp_path: Path) -> None:
+    toml_with_api = VALID_TOML + '\n[api]\nenabled = false\n'
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text(toml_with_api, encoding="utf-8")
+
+    config = load_config(
+        config_path=cfg_file,
+        env_path=None,
+        environ={"EL_KEY": "k", "TOKEN_ALICE": "t1", "TOKEN_BOB": "t2"},
+    )
+    assert config.api is not None
+    assert config.api.enabled is False
+    assert config.api.token == ""
+    assert config.api.owner_user_id is None
+
+
+def test_api_config_enabled_loads_token_and_owner(tmp_path: Path) -> None:
+    toml_with_api = (
+        VALID_TOML
+        + '\n[api]\nenabled = true\nhost = "0.0.0.0"\nport = 9000\n'
+        + 'token_env = "API_SECRET"\nowner_user_id = 42\n'
+    )
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text(toml_with_api, encoding="utf-8")
+
+    config = load_config(
+        config_path=cfg_file,
+        env_path=None,
+        environ={
+            "EL_KEY": "k",
+            "TOKEN_ALICE": "t1",
+            "TOKEN_BOB": "t2",
+            "API_SECRET": "super-secret-token",
+        },
+    )
+    assert config.api is not None
+    assert config.api.enabled is True
+    assert config.api.host == "0.0.0.0"
+    assert config.api.port == 9000
+    assert config.api.owner_user_id == 42
+    assert config.api.token == "super-secret-token"
+
+
+def test_api_config_enabled_requires_owner_user_id(tmp_path: Path) -> None:
+    toml_with_api = VALID_TOML + '\n[api]\nenabled = true\n'
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text(toml_with_api, encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="owner_user_id"):
+        load_config(
+            config_path=cfg_file,
+            env_path=None,
+            environ={
+                "EL_KEY": "k",
+                "TOKEN_ALICE": "t1",
+                "TOKEN_BOB": "t2",
+                "VOICEBOT_API_TOKEN": "secret",
+            },
+        )
+
+
+def test_api_config_enabled_requires_env_token(tmp_path: Path) -> None:
+    toml_with_api = VALID_TOML + '\n[api]\nenabled = true\nowner_user_id = 42\n'
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text(toml_with_api, encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="VOICEBOT_API_TOKEN"):
+        load_config(
+            config_path=cfg_file,
+            env_path=None,
+            environ={"EL_KEY": "k", "TOKEN_ALICE": "t1", "TOKEN_BOB": "t2"},
+        )

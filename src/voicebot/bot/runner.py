@@ -6,11 +6,15 @@ import asyncio
 import contextlib
 import logging
 import signal
+from typing import TYPE_CHECKING
 
 from voicebot.bot.instance import VoiceBotClient
 from voicebot.bot.player import ensure_opus_loaded
 from voicebot.config import AppConfig
 from voicebot.tts.factory import TTSProviderRegistry
+
+if TYPE_CHECKING:
+    from voicebot.api import VoiceBotApiServer
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +33,11 @@ class MultiBotRunner:
             )
             for bot_cfg in config.bots
         ]
+        self._api_server: VoiceBotApiServer | None = None
+        if config.api is not None and config.api.enabled:
+            from voicebot.api import VoiceBotApiServer
+
+            self._api_server = VoiceBotApiServer(config=config.api, clients=self._clients)
         self._shutdown_started = False
 
     async def run(self) -> None:
@@ -49,6 +58,8 @@ class MultiBotRunner:
         ]
 
         try:
+            if self._api_server is not None:
+                await self._api_server.start()
             results = await asyncio.gather(*tasks, return_exceptions=True)
             for client, result in zip(self._clients, results, strict=True):
                 if isinstance(result, Exception) and not isinstance(result, asyncio.CancelledError):
@@ -66,6 +77,9 @@ class MultiBotRunner:
             return
         self._shutdown_started = True
         logger.info("Shutting down %d voice bot instance(s)...", len(self._clients))
+        if self._api_server is not None:
+            with contextlib.suppress(Exception):
+                await self._api_server.stop()
         await asyncio.gather(
             *(client.close() for client in self._clients),
             return_exceptions=True,

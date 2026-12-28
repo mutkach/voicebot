@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 
 import discord
 from discord import app_commands
@@ -13,6 +14,26 @@ from voicebot.preprocessor import preprocess_message
 from voicebot.tts.base import TTSProvider
 
 logger = logging.getLogger(__name__)
+
+
+class BotNotReadyError(RuntimeError):
+    """Raised when a bot client is not yet ready or the guild is unavailable."""
+
+
+class UserNotInVoiceError(RuntimeError):
+    """Raised when the target user is not currently in a voice channel."""
+
+
+class EmptySpeechTextError(RuntimeError):
+    """Raised when speech text is empty after preprocessing."""
+
+
+@dataclass(frozen=True)
+class SpeakResult:
+    persona: str
+    channel: str
+    text: str
+    truncated: bool
 
 
 class _MessageMentionResolver:
@@ -282,6 +303,54 @@ class VoiceBotClient(discord.Client):
                     current_channel,
                 )
                 await self.player.leave()
+
+    def get_user_voice_channel(
+        self,
+        user_id: int,
+    ) -> discord.VoiceChannel | discord.StageChannel | None:
+        """Return the voice channel the user is currently in, if known."""
+        guild = self.get_guild(self.general_config.guild_id)
+        if guild is None:
+            return None
+
+        member = guild.get_member(user_id)
+        if member is not None and member.voice is not None and member.voice.channel is not None:
+            return member.voice.channel
+
+        voice_state_for = getattr(guild, "_voice_state_for", None)
+        if callable(voice_state_for):
+            voice_state = voice_state_for(user_id)
+            if voice_state is not None and voice_state.channel is not None:
+                return voice_state.channel
+
+        return None
+
+    async def speak_for_user(self, *, user_id: int, text: str) -> SpeakResult:
+        """Preprocess and enqueue speech in the target user's current voice channel."""
+        guild = self.get_guild(self.general_config.guild_id)
+        if not self.is_ready() or guild is None:
+            raise BotNotReadyError("Бот ещё подключается к Discord")
+
+        channel = self.get_user_voice_channel(user_id)
+        if channel is None:
+            raise UserNotInVoiceError("Вы не в голосовом канале")
+
+        result = preprocess_message(
+            content=text,
+            bot_user_id=self.user.id if self.user else 0,
+            max_chars=self.general_config.max_message_chars,
+            resolver=_GuildMentionResolver(guild),
+        )
+        if not result.text:
+            raise EmptySpeechTextError("Нечего озвучивать после очистки текста")
+
+        await self.player.enqueue(SpeechItem(text=result.text, channel=channel))
+        return SpeakResult(
+            persona=self.bot_config.name,
+            channel=getattr(channel, "name", str(channel.id)),
+            text=result.text,
+            truncated=result.truncated,
+        )
 
     async def close(self) -> None:
         await self.player.close()
